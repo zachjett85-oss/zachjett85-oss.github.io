@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OTF Jackson Staff</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#F26722">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OTF Staff">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
+  #app { flex: 1; width: 100%; border: 0; display: block; }
+  #bar { display: none; align-items: center; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #1f1f1f; color: #fff; font-size: 14px; }
+  #bar.show { display: flex; }
+  #bar span { flex: 1; line-height: 1.35; }
+  #bar button { border: 0; border-radius: 999px; padding: 9px 14px; font-weight: 700; font-size: 14px; background: #F26722; color: #fff; }
+  #bar button.x { background: transparent; color: #bbb; padding: 9px 6px; font-weight: 400; }
+</style>
+</head>
+<body>
+<iframe id="app" title="OTF Jackson Schedule" allow="clipboard-write"></iframe>
+<div id="bar" role="region" aria-label="Notifications"><span id="barText"></span><button id="barBtn" type="button"></button><button class="x" id="barX" type="button" aria-label="Dismiss">Later</button></div>
+
+<script>
+  // ---- settings ----
+  var APP_URL = 'https://script.google.com/macros/s/AKfycbyc2u8UgEfrVkdBifKtY1mmLIvPlaOhpo4cW7XzkhxWLltfu9SNZGUWFYMfTKHM39Jh/exec';
+  var ONESIGNAL_APP_ID = '7048436f-e160-4b9f-8497-dc02f6207638';
+
+  document.getElementById('app').src = APP_URL;
+
+  var ua = navigator.userAgent;
+  var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  var pushReady = false, OS = null, person = null, appWin = null, appOrigin = '*';
+
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async function (OneSignal) {
+    try {
+      await OneSignal.init({ appId: ONESIGNAL_APP_ID, safari_web_id: 'web.onesignal.auto.69f4c26a-74c4-44a8-8df4-068c09b09538', serviceWorkerPath: 'OneSignalSDKWorker.js', notifyButton: { enable: false }, promptOptions: { autoPrompt: false } });
+      OS = OneSignal; pushReady = true;
+      OneSignal.Notifications.addEventListener('permissionChange', function () { sync(); });
+      sync();
+    } catch (e) { console.log('push init failed', e); tell(); }
+  });
+
+  function status() {
+    if (isIOS && !standalone) return 'install';
+    if (!pushReady || !OS || !OS.Notifications.isPushSupported()) return 'unsupported';
+    if (OS.Notifications.permission && OS.User.PushSubscription.optedIn) return 'on';
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return 'blocked';
+    return 'off';
+  }
+  function tell() {
+    if (appWin) appWin.postMessage({ otfShell: true, push: status(), installed: standalone, ios: isIOS }, appOrigin);
+  }
+  function bar(text, btn, fn) {
+    var b = document.getElementById('bar');
+    if (!text || sessionStorageGet('otfLater')) { b.classList.remove('show'); return; }
+    document.getElementById('barText').textContent = text;
+    var k = document.getElementById('barBtn'); k.textContent = btn; k.style.display = btn ? '' : 'none'; k.onclick = fn;
+    b.classList.add('show');
+  }
+  function sessionStorageGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  document.getElementById('barX').onclick = function () { try { sessionStorage.setItem('otfLater', '1'); } catch (e) {} document.getElementById('bar').classList.remove('show'); };
+
+  async function sync() {
+    if (pushReady && person && OS.User.externalId !== person) { try { await OS.login(person); } catch (e) { console.log(e); } }
+    var s = status();
+    if (!person) bar('');
+    else if (s === 'install') bar('To get shift and break alerts, tap Share, then "Add to Home Screen", and open the app from your home screen.', '', null);
+    else if (s === 'off') bar('Turn on alerts for shift reminders, breaks and time off answers.', 'Turn on', turnOn);
+    else bar('');
+    tell();
+  }
+  async function turnOn() {
+    try { await OS.Notifications.requestPermission(); if (OS.Notifications.permission) await OS.User.PushSubscription.optIn(); } catch (e) { console.log(e); }
+    sync();
+  }
+
+  // Messages from the schedule app inside the frame
+  window.addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (!d.otf || !/\.googleusercontent\.com$/.test(new URL(e.origin).hostname)) return;
+    appWin = e.source; appOrigin = e.origin;
+    if (d.otf === 'login' && d.id) { person = d.id; sync(); }
+    else if (d.otf === 'logout') { person = null; if (pushReady) OS.logout(); sync(); }
+    else if (d.otf === 'turnOn') { turnOn(); }
+    else if (d.otf === 'hello') { tell(); }
+  });
+</script>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+</body>
+</html>
