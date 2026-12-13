@@ -1,6 +1,6 @@
 {
-  "name": "OTF Jackson Staff",
-  "short_name": "OTF Staff",
+  "name": "OTF Staff Schedule",
+  "short_name": "OTF Staff Schedule",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
